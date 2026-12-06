@@ -4,6 +4,8 @@ package com.mnp.porting.common;
 public class UnknownOperatorException extends PortingRuleException {
 
     public UnknownOperatorException(String code) {
-        super("Unknown operator: " + code);
+        super(code == null || code.isBlank()
+                ? "Missing organization header"
+                : "Unknown operator: " + code);
     }
 }

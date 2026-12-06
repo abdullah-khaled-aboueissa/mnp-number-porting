@@ -2,6 +2,7 @@ package com.mnp.porting.portingrequest;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -12,6 +13,9 @@ public interface PortingRequestRepository extends JpaRepository<PortingRequest, 
 
     /** True if the number has a request in the given status (used with PENDING). */
     boolean existsByPhoneNumberAndStatus(String phoneNumber, PortingStatus status);
+
+    /** The newest request for a number (ties broken by id), if any. */
+    Optional<PortingRequest> findFirstByPhoneNumberOrderByCreatedAtDescIdDesc(String phoneNumber);
 
     /** Requests in a status that were created before the cutoff (used with PENDING to list expired ones). */
     List<PortingRequest> findByStatusAndCreatedAtBefore(PortingStatus status, LocalDateTime cutoff);

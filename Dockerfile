@@ -1,11 +1,10 @@
 # Stage 1: build the jar with Maven (JDK 21).
+# The Maven repository is a BuildKit cache mount, so the second build does not download again.
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
-# Copy pom first so dependency download is cached until the pom changes.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
 COPY src ./src
-RUN mvn -B -q -DskipTests package \
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -DskipTests package \
     && cp target/*.jar /workspace/app.jar
 
 # Stage 2: small runtime image with only a JRE 21.

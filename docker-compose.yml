@@ -1,0 +1,57 @@
+# Two services: MySQL and the Spring Boot app.
+# Everything has a default, so "docker compose up --build" works with no .env file.
+# To change a value, copy .env.example to .env and edit it.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mnp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-mnp_root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-mnp}
+      MYSQL_USER: ${MYSQL_USER:-mnp}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-mnp_password}
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      # Host port 3307 so it does not clash with a MySQL already installed on the machine.
+      - "${MYSQL_HOST_PORT:-3307}:3306"
+    volumes:
+      - mnp-mysql-data:/var/lib/mysql
+      # Runs only when the data volume is empty (first start or after "docker compose down -v").
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mnp-app
+    restart: on-failure
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-mnp}
+      DB_USER: ${MYSQL_USER:-mnp}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-mnp_password}
+      # Brief says 2 minutes. Set PT20S in .env only to make a demo quicker.
+      MNP_PORTING_REQUEST_TIMEOUT: ${MNP_PORTING_REQUEST_TIMEOUT:-PT2M}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+volumes:
+  mnp-mysql-data:

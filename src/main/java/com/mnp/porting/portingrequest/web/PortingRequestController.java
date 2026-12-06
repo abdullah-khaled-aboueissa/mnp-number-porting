@@ -1,6 +1,7 @@
 package com.mnp.porting.portingrequest.web;
 
 import java.net.URI;
+import java.util.List;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +41,18 @@ public class PortingRequestController {
                 .buildAndExpand(created.getId())
                 .toUri();
         return ResponseEntity.created(location).body(PortingRequestResponse.from(created));
+    }
+
+    /**
+     * Lists the requests the caller may see, newest first: its own (as recipient or donor) in any
+     * status, and everyone else's only once accepted.
+     */
+    @GetMapping
+    public List<PortingRequestResponse> list(
+            @RequestAttribute(OrganizationInterceptor.CURRENT_OPERATOR) Operator caller) {
+        return service.listVisibleTo(caller).stream()
+                .map(PortingRequestResponse::from)
+                .toList();
     }
 
     /** Recipient and donor see the request in any status. Other operators see it only once accepted. */

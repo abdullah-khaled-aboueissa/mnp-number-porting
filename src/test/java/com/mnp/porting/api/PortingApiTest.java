@@ -3,6 +3,7 @@ package com.mnp.porting.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -290,7 +291,7 @@ class PortingApiTest {
 
     @Test
     void wrongMethodOnTheCollectionIs405InTheSameErrorFormat() throws Exception {
-        mvc.perform(get(CREATE_URL).header("organization", "orange"))
+        mvc.perform(put(CREATE_URL).header("organization", "orange"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.status").value(405))
                 .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));

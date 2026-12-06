@@ -2,6 +2,7 @@ package com.mnp.porting.portingrequest;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +24,7 @@ import com.mnp.porting.number.PortedNumberRepository;
 import com.mnp.porting.operator.Operator;
 import com.mnp.porting.operator.OperatorRepository;
 
-/** Business rules for porting requests: create, expire, view, accept and reject. */
+/** Business rules for porting requests: create, expire, view, list, accept and reject. */
 @Service
 public class PortingRequestService {
 
@@ -83,20 +84,26 @@ public class PortingRequestService {
     }
 
     /**
-     * Returns one request if the caller may see it. The recipient and the donor see their request in any
-     * status. Every other operator sees it only once it is ACCEPTED (brief, acceptance point 4).
+     * Returns one request if the caller may see it (rule: PortingRequestRepository.VISIBLE_TO).
+     * 404 if the id does not exist, 403 if it exists but the caller may not see it.
      */
     @Transactional
     public PortingRequest getVisibleTo(Long id, Operator caller) {
         cancelExpiredRequests();
         PortingRequest request = requests.findById(id)
                 .orElseThrow(() -> new PortingRequestNotFoundException(id));
-        boolean isParty = isRecipient(request, caller) || isDonor(request, caller);
-        if (!isParty && request.getStatus() != PortingStatus.ACCEPTED) {
+        if (requests.countVisibleTo(id, caller) == 0) {
             throw new OperatorNotAllowedException(
                     "Only the recipient or the donor can view a request that is not accepted");
         }
         return request;
+    }
+
+    /** Every request the caller may see (rule: PortingRequestRepository.VISIBLE_TO), newest first. */
+    @Transactional
+    public List<PortingRequest> listVisibleTo(Operator caller) {
+        cancelExpiredRequests();
+        return requests.findVisibleTo(caller);
     }
 
     /**
@@ -125,7 +132,7 @@ public class PortingRequestService {
 
     /**
      * Cancels every PENDING request older than the configured timeout.
-     * Called by the background sweep and before create, view and decide.
+     * Called by the background sweep and before create, view, list and decide.
      *
      * @return how many requests were canceled
      */
@@ -149,18 +156,10 @@ public class PortingRequestService {
         cancelExpiredRequests();
         PortingRequest request = requests.findByIdForUpdate(id)
                 .orElseThrow(() -> new PortingRequestNotFoundException(id));
-        if (!isDonor(request, caller)) {
+        if (!request.getDonorOperator().getId().equals(caller.getId())) {
             throw new OperatorNotAllowedException("Only the donor operator can accept or reject a request");
         }
         return request;
-    }
-
-    private static boolean isDonor(PortingRequest request, Operator operator) {
-        return request.getDonorOperator().getId().equals(operator.getId());
-    }
-
-    private static boolean isRecipient(PortingRequest request, Operator operator) {
-        return request.getRecipientOperator().getId().equals(operator.getId());
     }
 
     private Operator findOperator(String code) {

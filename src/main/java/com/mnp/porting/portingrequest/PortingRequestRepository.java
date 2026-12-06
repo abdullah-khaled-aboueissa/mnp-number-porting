@@ -10,9 +10,27 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.mnp.porting.operator.Operator;
+
 import jakarta.persistence.LockModeType;
 
 public interface PortingRequestRepository extends JpaRepository<PortingRequest, Long> {
+
+    /**
+     * The single definition of who may see a request (brief, acceptance point 4):
+     * the recipient and the donor always, every other operator only once it is ACCEPTED.
+     * Needs the parameter :operator.
+     */
+    String VISIBLE_TO = "(r.status = com.mnp.porting.portingrequest.PortingStatus.ACCEPTED"
+            + " or r.recipientOperator = :operator or r.donorOperator = :operator)";
+
+    /** Every request the operator may see, newest first. */
+    @Query("select r from PortingRequest r where " + VISIBLE_TO + " order by r.createdAt desc, r.id desc")
+    List<PortingRequest> findVisibleTo(@Param("operator") Operator operator);
+
+    /** 1 if the operator may see this request, otherwise 0. */
+    @Query("select count(r) from PortingRequest r where r.id = :id and " + VISIBLE_TO)
+    long countVisibleTo(@Param("id") Long id, @Param("operator") Operator operator);
 
     /** True if the number has a request in the given status (used with PENDING). */
     boolean existsByPhoneNumberAndStatus(String phoneNumber, PortingStatus status);

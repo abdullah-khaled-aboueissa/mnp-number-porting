@@ -5,9 +5,12 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 public interface PortingRequestRepository extends JpaRepository<PortingRequest, Long> {
 
@@ -16,6 +19,11 @@ public interface PortingRequestRepository extends JpaRepository<PortingRequest, 
 
     /** The newest request for a number (ties broken by id), if any. */
     Optional<PortingRequest> findFirstByPhoneNumberOrderByCreatedAtDescIdDesc(String phoneNumber);
+
+    /** Loads a request and locks its row until the transaction ends, for accept and reject. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from PortingRequest r where r.id = :id")
+    Optional<PortingRequest> findByIdForUpdate(@Param("id") Long id);
 
     /** Requests in a status that were created before the cutoff (used with PENDING to list expired ones). */
     List<PortingRequest> findByStatusAndCreatedAtBefore(PortingStatus status, LocalDateTime cutoff);

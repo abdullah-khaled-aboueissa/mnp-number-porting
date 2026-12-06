@@ -12,6 +12,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Turns every exception into the same JSON error body. */
 @RestControllerAdvice
@@ -35,12 +36,18 @@ public class ApiExceptionHandler {
         } else if (ex instanceof OperatorNotAllowedException) {
             status = HttpStatus.FORBIDDEN;
             code = "OPERATOR_NOT_ALLOWED";
+        } else if (ex instanceof PortingRequestNotFoundException) {
+            status = HttpStatus.NOT_FOUND;
+            code = "PORTING_REQUEST_NOT_FOUND";
         } else if (ex instanceof RecipientAlreadyHoldsNumberException) {
             status = HttpStatus.UNPROCESSABLE_ENTITY;
             code = "RECIPIENT_ALREADY_HOLDS_NUMBER";
         } else if (ex instanceof DuplicatePendingRequestException) {
             status = HttpStatus.CONFLICT;
             code = "DUPLICATE_PENDING_REQUEST";
+        } else if (ex instanceof RequestNotPendingException) {
+            status = HttpStatus.CONFLICT;
+            code = "REQUEST_NOT_PENDING";
         } else {
             status = HttpStatus.BAD_REQUEST;
             code = "BUSINESS_RULE_VIOLATION";
@@ -65,6 +72,14 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiError.of(
                 HttpStatus.BAD_REQUEST.value(), "MALFORMED_REQUEST",
                 "Request body is missing, is not valid JSON, or has a field of the wrong type"));
+    }
+
+    /** A path value has the wrong type, for example /porting-requests/abc where a number is expected. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiError.of(
+                HttpStatus.BAD_REQUEST.value(), "INVALID_PARAMETER",
+                "Value of '" + ex.getName() + "' has the wrong type"));
     }
 
     /** Everything else: Spring's own web errors keep their status; anything unexpected becomes 500. */

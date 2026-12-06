@@ -3,6 +3,8 @@ package com.mnp.porting.portingrequest.web;
 import java.net.URI;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,5 +40,29 @@ public class PortingRequestController {
                 .buildAndExpand(created.getId())
                 .toUri();
         return ResponseEntity.created(location).body(PortingRequestResponse.from(created));
+    }
+
+    /** Recipient and donor see the request in any status. Other operators see it only once accepted. */
+    @GetMapping("/{id}")
+    public PortingRequestResponse get(
+            @RequestAttribute(OrganizationInterceptor.CURRENT_OPERATOR) Operator caller,
+            @PathVariable Long id) {
+        return PortingRequestResponse.from(service.getVisibleTo(id, caller));
+    }
+
+    /** Only the donor operator may accept. The number then belongs to the recipient. */
+    @PostMapping("/{id}/accept")
+    public PortingRequestResponse accept(
+            @RequestAttribute(OrganizationInterceptor.CURRENT_OPERATOR) Operator caller,
+            @PathVariable Long id) {
+        return PortingRequestResponse.from(service.accept(id, caller));
+    }
+
+    /** Only the donor operator may reject. The number stays with the donor. */
+    @PostMapping("/{id}/reject")
+    public PortingRequestResponse reject(
+            @RequestAttribute(OrganizationInterceptor.CURRENT_OPERATOR) Operator caller,
+            @PathVariable Long id) {
+        return PortingRequestResponse.from(service.reject(id, caller));
     }
 }

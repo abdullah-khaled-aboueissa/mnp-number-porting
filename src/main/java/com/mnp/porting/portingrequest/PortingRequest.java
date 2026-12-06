@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import com.mnp.porting.common.RequestNotPendingException;
 import com.mnp.porting.operator.Operator;
 
 import jakarta.persistence.Column;
@@ -71,6 +72,24 @@ public class PortingRequest {
     /** A new request always starts as PENDING. */
     public static PortingRequest pending(String phoneNumber, Operator recipient, Operator donor, LocalDateTime now) {
         return new PortingRequest(phoneNumber, recipient, donor, now);
+    }
+
+    /** The donor accepted. Only a PENDING request can move. */
+    public void accept(LocalDateTime now) {
+        decide(PortingStatus.ACCEPTED, now);
+    }
+
+    /** The donor rejected. Only a PENDING request can move. */
+    public void reject(LocalDateTime now) {
+        decide(PortingStatus.REJECTED, now);
+    }
+
+    private void decide(PortingStatus newStatus, LocalDateTime now) {
+        if (status != PortingStatus.PENDING) {
+            throw new RequestNotPendingException(id, status.name());
+        }
+        this.status = newStatus;
+        this.decidedAt = now;
     }
 
     public Long getId() {

@@ -3,9 +3,15 @@ target/
 .gitignore
 .idea/
 .vscode/
+**/.vscode/
 *.iml
 .env
-node_modules/
 *.log
-setup-phase1.ps1
 README.md
+setup-phase*.ps1
+dockerfile-fast.ps1
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/coverage/

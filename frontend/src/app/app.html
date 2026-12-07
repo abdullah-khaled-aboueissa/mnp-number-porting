@@ -1,0 +1,23 @@
+<header class="bar">
+  <span class="brand">MNP Operator Console</span>
+
+  <nav>
+    <a routerLink="/requests" routerLinkActive="active">Requests</a>
+    <a routerLink="/requests/new" routerLinkActive="active">New request</a>
+  </nav>
+
+  <label class="picker">
+    Signed in as
+    <select (change)="onOperatorChange($event)">
+      @for (operator of operators; track operator.code) {
+        <option [value]="operator.code" [selected]="operator.code === organization.code()">
+          {{ operator.name }}
+        </option>
+      }
+    </select>
+  </label>
+</header>
+
+<main>
+  <router-outlet />
+</main>

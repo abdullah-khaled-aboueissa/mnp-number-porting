@@ -1,0 +1,64 @@
+<section class="panel">
+  <div class="panel-head">
+    <h1>Requests visible to {{ operatorName() }}</h1>
+    <button type="button" (click)="load()" [disabled]="loading()">
+      {{ loading() ? 'Refreshing...' : 'Refresh' }}
+    </button>
+  </div>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (notice()) {
+    <p class="notice">{{ notice() }}</p>
+  }
+
+  @if (!loading() && !error() && requests().length === 0) {
+    <p class="muted">No requests yet. Create one from "New request".</p>
+  }
+
+  @if (requests().length > 0) {
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Number</th>
+          <th>From</th>
+          <th>To</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th>Decided</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of requests(); track row.id) {
+          <tr>
+            <td>{{ row.id }}</td>
+            <td class="mono">{{ row.phoneNumber }}</td>
+            <td>{{ nameOf(row.donor) }}</td>
+            <td>{{ nameOf(row.recipient) }}</td>
+            <td><span [class]="'status ' + row.status.toLowerCase()">{{ row.status }}</span></td>
+            <td class="mono">{{ format(row.createdAt) }}</td>
+            <td class="mono">{{ format(row.decidedAt) }}</td>
+            <td>
+              @if (canDecide(row)) {
+                <button type="button" class="accept" (click)="decide(row, 'accept')" [disabled]="busyId() === row.id">
+                  Accept
+                </button>
+                <button type="button" class="reject" (click)="decide(row, 'reject')" [disabled]="busyId() === row.id">
+                  Reject
+                </button>
+              } @else if (row.status === 'PENDING') {
+                <span class="muted">Waiting for {{ nameOf(row.donor) }}</span>
+              } @else {
+                <span class="muted">-</span>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</section>

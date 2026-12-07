@@ -1,0 +1,39 @@
+<section class="panel">
+  <h1>New porting request</h1>
+
+  <p class="muted">
+    Created as <strong>{{ organization.name() }}</strong>. That operator becomes the recipient (it receives the
+    number); the donor is worked out from the number's range.
+  </p>
+
+  <form (ngSubmit)="submit()">
+    <label>
+      Phone number
+      <input
+        name="phoneNumber"
+        [(ngModel)]="phoneNumber"
+        maxlength="11"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="01000000001"
+      />
+    </label>
+    <button type="submit" [disabled]="saving()">{{ saving() ? 'Sending...' : 'Create request' }}</button>
+  </form>
+
+  <p class="muted small">Ranges: 010... Vodafone, 011... Etisalat, 012... Orange.</p>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (created(); as row) {
+    <div class="notice">
+      <p>
+        Request {{ row.id }} created for {{ row.phoneNumber }}: {{ nameOf(row.donor) }} to
+        {{ nameOf(row.recipient) }}, {{ row.status }}.
+      </p>
+      <a routerLink="/requests">Back to the list</a>
+    </div>
+  }
+</section>

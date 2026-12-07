@@ -8,8 +8,6 @@ target/
 .env
 *.log
 README.md
-setup-phase*.ps1
-dockerfile-fast.ps1
 node_modules/
 frontend/node_modules/
 frontend/dist/

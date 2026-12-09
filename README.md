@@ -1,96 +1,157 @@
 # MNP Number Porting
 
-A mobile number porting system for three operators. It is a Spring Boot REST API, a MySQL schema and an
-Angular console, shipped as one Docker image and started with one command.
+> Mobile Number Portability between three operators
 
-An operator asks to take over a number that belongs to another operator. The owner of the number, the
-donor, accepts or rejects the request. If nobody decides within two minutes the request is cancelled. An
-accepted number changes hands, and any operator can then ask which operator holds it.
+---
 
-## Requirements
+## 📖 Project Idea
 
-Docker Desktop, or Docker Engine with Compose v2. Nothing else is needed to run the system: Java, Maven
-and Node all run inside the image build.
+**MNP Number Porting** moves a mobile number from one operator to another. Three operators are seeded, each with the range it owns: 010 Vodafone, 011 Etisalat, 012 Orange.
 
-For working on the front end alone you also want Node 26 and npm.
+The recipient operator creates a porting request for a number it wants. The donor, the operator holding the number right now, accepts or rejects. If nobody answers in two minutes the request is cancelled. After an accept the number belongs to the recipient, and any operator can ask who holds it.
 
-## Run it
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: create
+    PENDING --> ACCEPTED: donor accepts
+    PENDING --> REJECTED: donor rejects
+    PENDING --> CANCELED: 2 minutes pass
+    ACCEPTED --> [*]
+    REJECTED --> [*]
+    CANCELED --> [*]
+    note right of CANCELED
+        A status, not a delete. The row stays.
+    end note
+```
 
-    docker compose up --build -d
+The system is a Spring Boot REST API, a MySQL schema and an Angular console, shipped as one Docker image and started with one command.
 
-Then open http://localhost:8080/
+## 🔄 How a Port Works
 
-The first build downloads the Maven and npm dependencies and takes about 5 to 10 minutes. A rebuild after
-a code change reuses both caches and takes 3 to 4 minutes.
+```mermaid
+sequenceDiagram
+    participant V as Vodafone
+    participant API as Spring Boot API
+    participant O as Orange, the donor
+    participant E as Etisalat
+    V->>API: POST /api/v1/porting-requests<br/>organization: vodafone
+    API-->>V: 201 PENDING, donor orange
+    O->>API: POST /api/v1/porting-requests/1/accept<br/>organization: orange
+    API-->>O: 200 ACCEPTED
+    E->>API: GET /api/v1/numbers/01200000009/status<br/>organization: etisalat
+    API-->>E: 200 currentOperator vodafone
+```
 
-Check that both containers are up:
+## 🧱 Layers
 
-    docker compose ps
+```mermaid
+flowchart TD
+    B[Browser<br/>Angular console, hash routes] --> I[Organization interceptor<br/>reads the organization header]
+    I --> C[Controllers<br/>/api/v1]
+    C --> S[Service<br/>the porting rules]
+    S --> R[Repositories]
+    R --> DB[(MySQL 8.4)]
+    SC[db/schema.sql<br/>tables, seed data, unique index on a pending number] -.->|creates| DB
+```
 
-You want `mnp-mysql` and `mnp-app`, both healthy. The app starts after MySQL reports healthy, so give it
-about a minute.
+## ❗ Assumptions (the brief was silent here)
 
-Logs, if something looks wrong:
+- **"Orders" means porting requests.** One request is one number, the way the brief's example reads.
+- **A phone number is exactly 11 digits.** The ranges and their owners are seed data in `db/schema.sql`.
+- **Two minutes is the default timeout** (`MNP_PORTING_REQUEST_TIMEOUT`). A request is cancelled only when it is strictly older than the timeout, so one sitting at exactly two minutes is still PENDING.
+- **Cancelled is a status, not a delete.** `CANCELED` keeps the history of the number.
+- **A ported number keeps its `ported_number` row**, so the next request goes to the current holder.
+- **I refuse a request for a number the caller already holds** with 422. An operator asking for its own number is a client bug.
+- **Timestamps are local date-times with no zone**, from the server clock, which is UTC in the container. The console prints the value as it arrives. A production version would store an instant with a zone.
+- **The console shows operator names, the API keeps the codes.** The picker is a stand-in for a login.
+- **No pagination, notifications, audit trail or user management.** Each one changes the schema. Every value has a working default, so a fresh clone starts with no `.env` file at all.
 
-    docker compose logs -f app
+---
 
-## Stop it
+## 🛠️ Tech Stack
 
-    docker compose down
+### Backend
 
-That stops and removes the containers and keeps the database. The next start reuses it.
+| Part | Choice |
+|------|--------|
+| Framework | Spring Boot 4.2.0 (REST, validation, actuator) |
+| Language | Java 21 |
+| Database | MySQL 8.4, `ddl-auto=validate` over `db/schema.sql` |
+| Build | Maven wrapper (`./mvnw`, `.\mvnw.cmd`) |
+| Tests | JUnit 5 on H2 with a mutable clock |
+| Image | one image, three stages: Angular on Node 26, Maven on JDK 21, JRE 21 runtime |
 
-    docker compose down -v
+### Frontend
 
-That also deletes the database volume. The schema and the seed data are recreated on the next start.
+| Part | Choice |
+|------|--------|
+| Framework | Angular 22.3.0, standalone components and signals |
+| Styling | Plain CSS, no UI library |
+| Routing | Hash routes |
 
-## Ports
+### Containers
 
-| What | Address | Change it in .env |
-| --- | --- | --- |
-| Web console and API | http://localhost:8080 | APP_PORT |
-| MySQL from your machine | localhost:3307 | MYSQL_HOST_PORT |
+Docker Compose, two services: `mnp-mysql` and `mnp-app`.
+
+## 📂 Repository Structure
+
+```
+mnp-number-porting/
+├── db/schema.sql              # the only SQL: tables, keys, seed operators and ranges
+├── docker-compose.yml         # MySQL and the app, healthchecks, a default for every value
+├── Dockerfile                 # Angular build, Maven package, JRE runtime
+├── pom.xml, mvnw, mvnw.cmd, .env.example
+├── src/main/java/com/mnp/porting/
+│   ├── common/                # one exception per rule, the error body, the handler
+│   ├── config/                # the two durations
+│   ├── number/                # ranges, ported numbers, donor resolution, status endpoint
+│   ├── operator/              # the operator entity and repository
+│   ├── portingrequest/        # entity, status, service, endpoints, expiry sweep
+│   └── security/              # the organization header interceptor
+├── src/main/resources/        # application.yml: datasource, JPA validate, port, durations
+├── src/test/java/             # API tests through the real controllers, plus unit tests
+└── frontend/src/app/          # api/ the four calls, pages/ the list and the form
+```
+
+## 🚀 How to Run
+
+1. Install Docker Desktop, or Docker Engine with Compose v2, then open a terminal in the project root, the folder with `docker-compose.yml`. Nothing else is needed: Java, Maven and Node run inside the image build.
+2. Run `docker compose up --build -d`
+3. Wait for the first build, 5 to 10 minutes: it downloads the Maven and npm dependencies. A rebuild reuses both caches and takes 3 to 4 minutes.
+4. Run `docker compose ps`. You want `mnp-mysql` and `mnp-app`, both healthy. The app starts after MySQL reports healthy, so give it about a minute.
+5. Open http://localhost:8080/
+
+If something looks wrong, `docker compose logs -f app`. To stop, `docker compose down` keeps the database volume, so the next start reuses your data; `docker compose down -v` also deletes the volume, and the schema and seed data are recreated on the next start.
+
+## 🔌 Ports
+
+| What | Address | Change it in `.env` |
+|------|---------|---------------------|
+| Web console and API | http://localhost:8080 | `APP_PORT` |
+| MySQL from your machine | localhost:3307 | `MYSQL_HOST_PORT` |
 | MySQL inside the Docker network | mysql:3306 | not configurable, on purpose |
 
-Port 3307 is used on the host so a MySQL already installed on your machine does not clash. Inside the
-network the app always talks to `mysql:3306`.
+I put MySQL on 3307 on the host so a MySQL already installed on the machine does not clash with the container. Inside the network the app always talks to `mysql:3306`, and I left that one hard-coded: it is the same in every environment.
 
-## The console
+## 🖥️ The Console
 
-The same process serves the API and the console, so there is nothing to configure between them and no
-CORS setup anywhere.
+The API and the console are served by the same process, on the same port, from the same origin, so there is no CORS configuration anywhere in this project.
 
-Open http://localhost:8080/ and you get the console:
+Open http://localhost:8080/ and try this:
 
-1. The operator picker in the top right says Vodafone by default. That choice is the `organization`
-   header on every API call, and it is remembered in the browser.
-2. New request, type `01200000009`, Create request. The form reports: created as Vodafone, donor Orange,
-   status PENDING. The donor was worked out from the number's range.
-3. Requests shows the row with status PENDING and the note "Waiting for Orange", with no buttons,
-   because Vodafone is the recipient here.
-4. Switch the picker to Orange. Accept and Reject appear on that row, since Orange is the donor. Press
-   Accept and confirm. The row becomes ACCEPTED.
-5. Switch the picker to Etisalat. The accepted request is visible with no buttons, because every operator
-   may see an accepted request.
+1. The operator picker in the top right says Vodafone by default. That choice becomes the `organization` header on every API call, and it is remembered in the browser.
+2. Go to **New request**, type `01200000009`, press **Create request**. The form reports: created as Vodafone, donor Orange, status PENDING. The donor was worked out from the number's range.
+3. Open **Requests**. The row shows PENDING and the note "Waiting for Orange", with no buttons, because Vodafone is the recipient here.
+4. Switch the picker to Orange. Accept and Reject now appear on that row, since Orange is the donor. Press Accept and confirm. The row becomes ACCEPTED.
+5. Switch the picker to Etisalat. The accepted request is visible with no buttons, because every operator may see an accepted request.
 
-Routes are the hash kind, `#/requests` and `#/requests/new`, so the server never has to rewrite a path
-and a refresh on any screen works.
+---
 
-## The API
+## 🔗 The API
 
-Every `/api` call needs the header `organization` with one of `vodafone`, `orange` or `etisalat`. The
-value is matched case-insensitively. That header is the only identification the API has.
+Every `/api` call needs the header `organization` with one of `vodafone`, `orange` or `etisalat`. The value is matched case-insensitively. That header is the only identification the API has.
 
-The examples below are single-line so they paste into PowerShell, cmd, bash and zsh unchanged. On Windows
-use `curl.exe`; in PowerShell `curl` is an alias for `Invoke-WebRequest`, which does not take these flags.
-
-Number ranges, from the brief:
-
-| Prefix | Operator |
-| --- | --- |
-| 010 | Vodafone |
-| 011 | Etisalat |
-| 012 | Orange |
+The examples below are single-line so they paste into PowerShell, cmd, bash and zsh unchanged. On Windows use `curl.exe`; in PowerShell `curl` is an alias for `Invoke-WebRequest`, which does not take these flags.
 
 ### Create a request
 
@@ -100,16 +161,13 @@ The caller becomes the recipient. Expected: 201, a `Location` header with the ne
 
     {"id":1,"phoneNumber":"01200000009","recipient":"vodafone","donor":"orange","status":"PENDING","createdAt":"2026-12-06T20:15:31.123456","decidedAt":null}
 
-Timestamps are ISO-8601 date-times without a zone, taken from the server clock. In the container
-that clock is UTC, so a request created at 22:15 in Cairo comes back as 20:15. Fractional seconds may
-be present.
+Timestamps are ISO-8601 date-times without a zone, from the server clock. In the container that clock is UTC, so a request created at 22:15 in Cairo comes back as 20:15. Fractional seconds may be present.
 
 ### List what an operator may see
 
     curl -s http://localhost:8080/api/v1/porting-requests -H "organization: vodafone"
 
-Expected: 200 and a JSON array, newest first. An operator sees its own requests in any status, as
-recipient or as donor, and every other operator's request only once it is ACCEPTED.
+Expected: 200 and a JSON array, newest first. An operator sees its own requests in any status, as recipient or as donor, and every other operator's request only once it is ACCEPTED.
 
 ### Read one request
 
@@ -123,8 +181,7 @@ Expected: 200 and the same object. A third operator asking about a request that 
 
     curl -s -X POST http://localhost:8080/api/v1/porting-requests/1/accept -H "organization: orange"
 
-Expected: 200, `"status":"ACCEPTED"`, and `decidedAt` filled in. The number now belongs to the recipient.
-Only the donor may call this, and only while the request is PENDING.
+Expected: 200, `"status":"ACCEPTED"`, and `decidedAt` filled in. The number now belongs to the recipient. Only the donor may call this, and only while the request is PENDING.
 
 ### Reject, as the donor
 
@@ -140,20 +197,13 @@ Expected after the accept above:
 
     {"phoneNumber":"01200000009","originalOperator":"orange","currentOperator":"vodafone","ported":true,"portingStatus":"ACCEPTED","pendingRequestId":null}
 
-`originalOperator` is the owner of the range the number was issued in, `currentOperator` is who holds it
-now, and `portingStatus` is `NONE` if the number never had a request. Any known operator may ask about any
-number.
+`originalOperator` is the owner of the range the number was issued in, `currentOperator` is who holds it now, and `portingStatus` is `NONE` if the number never had a request. Any known operator may ask about any number.
 
 ### The timeout
 
-A PENDING request whose `createdAt` is strictly older than the timeout is cancelled. The state is checked
-every 10 seconds by a background task, and again before every create, read and decision, so an expired
-request never blocks a new one and never shows as PENDING.
+A PENDING request whose `createdAt` is strictly older than the timeout is cancelled. The state is checked every 10 seconds by a background task, and again before every create, read and decision, so an expired request never blocks a new one and never shows as PENDING.
 
-To see it quickly, set the timeout to 20 seconds for a demo. Copy the example file first: `copy
-.env.example .env` on Windows, `cp .env.example .env` on macOS or Linux. Then edit `.env` and set
-`MNP_PORTING_REQUEST_TIMEOUT=PT20S`, and start the stack again. Create a request, wait 25 seconds, then
-ask for its status: `portingStatus` is `CANCELED` and `pendingRequestId` is null.
+To see it quickly, set the timeout to 20 seconds for a demo. Copy the example file first (`copy .env.example .env` on Windows, `cp .env.example .env` on macOS or Linux), edit `.env`, and set `MNP_PORTING_REQUEST_TIMEOUT=PT20S`. Start the stack again, create a request, wait 25 seconds, then ask for its status: `portingStatus` is `CANCELED` and `pendingRequestId` is null.
 
 ### Errors
 
@@ -161,8 +211,7 @@ Every error has the same body:
 
     {"status":409,"code":"DUPLICATE_PENDING_REQUEST","message":"Number 01200000009 already has a pending porting request","fieldErrors":[]}
 
-`fieldErrors` is empty unless a field broke a validation rule, in which case it lists each field and its
-message.
+`fieldErrors` is empty unless a field broke a validation rule, in which case it lists each field and its message.
 
 | Situation | Status | Code |
 | --- | --- | --- |
@@ -181,123 +230,59 @@ Health, used by the container healthcheck:
 
     curl -s http://localhost:8080/actuator/health
 
-## Tests
+## 🧪 How to Test
 
-Backend, 110 tests, on H2 with a mutable clock, no Docker and no MySQL needed:
+The backend suite runs on H2 with a mutable clock, so it needs no Docker and no MySQL.
 
-    ./mvnw test
+1. Backend, 110 tests: `./mvnw test`
+2. On Windows: `.\mvnw.cmd test`
+3. Front end, 3 tests: `cd frontend`, then `npm install`, then `npm test -- --watch=false`. If PowerShell refuses to run npm because of its execution policy, use `npm.cmd` in place of `npm`; it is the same program without the blocked script.
 
-On Windows:
+The API tests go through the real controllers and the real header interceptor. The rest are unit tests on the service, the donor resolver and the number queries. The three front end tests are on the error-message helper, the only place the console builds text from an API error.
 
-    .\mvnw.cmd test
+## ⚙️ Configuration
 
-Front end, 3 tests:
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `APP_PORT` | 8080 | Host port for the console and the API |
+| `MYSQL_HOST_PORT` | 3307 | Host port for MySQL |
+| `MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | see `.env.example` | Local demo credentials only |
+| `MNP_PORTING_REQUEST_TIMEOUT` | `PT2M` | How long a request may stay PENDING |
+| `MNP_PORTING_CANCEL_CHECK_INTERVAL` | `PT10S` | How often the sweep looks for expired requests |
 
-    cd frontend
-    npm install
-    npm test -- --watch=false
+Both durations are ISO-8601 and live under `mnp.porting` in `application.yml`. `db/schema.sql` is the only SQL in the project: Compose mounts it read-only into `/docker-entrypoint-initdb.d/01-schema.sql`, so MySQL runs it once, when the data volume is empty, and skips it on every later start. That is why `ddl-auto=validate` is enough: the app checks the tables it finds and fails loudly if they do not match the entities.
 
-On Windows, if PowerShell refuses to run npm because of its execution policy, use `npm.cmd` in place of
-`npm`: the wrapper is the same program without the blocked script.
+## 🧠 Design Decisions
 
-## Versions
+| Decision | Why | Example from this project |
+|----------|-----|---------|
+| The organization header is the only identification | The brief asked for no accounts, so the header names the caller and is trusted. Real login would sit in front of it. | Every call carries one line saying which operator is calling. If it says vodafone, the request belongs to Vodafone. If the line is missing, or says vodacom, the API answers 401 and does nothing. There are no passwords anywhere. |
+| The header decides the recipient | A create call has no recipient field, so nobody can create a request on another operator's behalf. | Vodafone sends a create call for 01200000009 and never names a recipient. The request comes back with Vodafone as the recipient. There is no field in the call where Vodafone could type Orange instead. |
+| The donor comes from the data, not the caller | The current holder is checked first and the original owner second, so a second port goes to whoever holds the number now. | 01200000009 starts at Orange. Vodafone takes it and Orange accepts. Etisalat now wants the same number, and the request goes to Vodafone, because Vodafone holds it. The 012 range still belongs to Orange, so a system that only read the ranges would send Etisalat to Orange, which no longer has the number. |
+| The status endpoint answers the same for everyone | It exists so an operator can look before it asks, so the answer cannot depend on who is asking. | Etisalat and Vodafone both ask about 01200000009 and both get the same reply: Orange holds it, one request is pending, its id is 7. Same answer whoever asks. But only the two parties to that request can open it: the third operator gets 403. |
+| Two guards against a double accept | The row is locked while a decision runs, and the database refuses a second live request for the same number. | One number, one live claim. Vodafone creates a request for 01200000009, and while it is pending Etisalat tries the same number: refused with 409, so the donor never faces two claims at once. And if the donor presses Accept twice, the second press is refused with 409 instead of moving the number twice. |
+| Hash routes in the console | The console is static files in the jar, so the server never sees a path and a refresh works on any screen. | The reviewer opens the console, clicks into Requests, and presses F5. The address reads #/requests, the server is only ever asked for "/", and the same screen comes back. On a plain /requests address the refresh would return 404 on their machine. |
+| The console and the API share one process | No CORS, no second container, one port to open. | The reviewer opens http://localhost:8080 and the console loads from that same address, so its calls to /api need no permission from the browser. There is no second port to open and no CORS setting to get right. |
 
-| Part | Version |
-| --- | --- |
-| Spring Boot | 4.2.0 |
-| Java | 21 |
-| Angular | 22.3.0 |
-| Node in the build image | 26 |
-| MySQL | 8.4 |
+**A request also expires when somebody looks at it.** The timer checks every 10 seconds, so it can be up to 10 seconds late. Every read and every create checks the clock as well, so the answer is never stale. That is why a read can change a row, and it is the price of never showing an expired request as PENDING.
 
-There is one image. The Node stage builds the console, the Maven stage copies the built files into
-`src/main/resources/static` and packages the jar, and the runtime image is a JRE that starts the jar. The
-console therefore comes out of the jar at `/`, and `/api` is the same process, the same port and the same
-origin.
+Real case: a request created at 10:00:00. At 10:02:01 Etisalat asks about that number. The timer has not run yet, but the read cancels the request there and then, so Etisalat is told CANCELED. Without that check it would be told PENDING, and the timer would flip it nine seconds later.
 
-## Design decisions
+---
 
-**The organization header is the only identification.** The brief asked for a system between three
-operators and did not ask for user accounts, so the header names the caller and is trusted. Every rule
-about who may do what is then enforced against that caller. A real deployment would put OAuth2 or mTLS in
-front of this and derive the operator from the token; the service layer already takes the caller as an
-argument, so that change would stay at the edge.
+## ⏳ Not Built
 
-**The header decides the recipient.** A create call has no recipient field. The operator making the call
-is the one that wants the number, which makes it impossible to create a request on someone else's behalf
-by accident.
+| Item | Status |
+|------|--------|
+| User accounts and login | ⏳ Planned. The header and the picker are the stand-in. |
+| OAuth2 or mTLS in front of the header | ⏳ Planned |
+| Pagination on the list endpoint | ⏳ Planned |
+| Notifications and an audit trail | ⏳ Planned |
+| Bulk porting, many numbers in one request | ⏳ Planned |
+| Timestamps stored as instants with a zone | ⏳ Planned |
+| One-command start with Docker Compose | ✅ Completed |
+| The full request lifecycle: create, accept, reject, cancel | ✅ Completed |
+| Number status lookup for any operator | ✅ Completed |
+| Angular console with the operator picker | ✅ Completed |
 
-**The donor is resolved from the data, not the caller.** The current holder of a number is looked up in
-`ported_number` first and falls back to the static `number_range` table. That is what makes a second port
-work: after the first port, the range owner is no longer the holder, and the range table alone would send
-the request to the wrong operator.
-
-**Expiry is lazy as well as scheduled.** The background task runs every 10 seconds, and every read and
-every create also cancels expired rows before answering. That means a GET can write. It is deliberate: it
-is what makes the timeout visible immediately rather than up to 10 seconds later, and it keeps the state
-consistent for a client that reads right after a request expires. The cost is a write on some reads.
-
-**The status endpoint shows the current holder to any operator.** Checking who holds a number before
-requesting it is the reason the endpoint exists, so the answer cannot depend on who asks. For the same
-reason `pendingRequestId` is visible to any operator: `portingStatus` already says a request is pending,
-so hiding the id would hide nothing and would only make the client do a second lookup.
-
-**One rule for who may see a request.** The list query and the single-request check share the same
-condition, `VISIBLE_TO` in `PortingRequestRepository`, so they cannot drift apart.
-
-**Two guards against a double accept.** A decision locks the request row for the length of the
-transaction, and the database has a unique index on a number while a request is pending. A second accept,
-or two creates for the same number at the same moment, cannot both win.
-
-**One error shape.** Every failure returns `status`, `code`, `message` and `fieldErrors`, so the console
-shows the API's own words instead of guessing.
-
-**Hash routing in the console.** The console is served as static files from the jar. With hash routes,
-`/` is the only path the server ever sees, so Spring needs no forwarding rule and no view controller, and
-the image stays a single process.
-
-## Assumptions where the brief was silent
-
-- "Orders" in the brief means porting requests. There is no separate order concept.
-- One request carries one number, as the brief's example does. Bulk porting is not supported.
-- A phone number is exactly 11 digits. The three ranges and their owners come from the brief and are seed
-  data in `db/schema.sql`.
-- The timeout is two minutes by default, from `MNP_PORTING_REQUEST_TIMEOUT`. A request is cancelled when
-  it is strictly older than the timeout, so a request at exactly two minutes is still pending.
-- Cancelled is a status of its own, `CANCELED`, not a deletion. The history of a number is kept.
-- A number that was ported keeps its `ported_number` row, and a later request goes to whoever holds it at
-  that moment.
-- A request for a number the caller already holds is refused with 422 rather than silently accepted.
-- Timestamps are local date-times without a zone, taken from the server clock. In the container that clock
-  is UTC, so a request created at 22:15 in Cairo is stored and returned as 20:15. The console prints the
-  value as it arrives and does not convert it. A production version would store an instant with a zone.
-- The console shows operator display names and keeps codes in the API. The picker is a stand-in for a
-  login, since there are no accounts.
-- No pagination on the list, no notifications, no audit trail and no user management. The brief did not
-  ask for them and each would change the schema.
-- Demo values are configurable: `APP_PORT`, `MYSQL_HOST_PORT`, the MySQL credentials, and the timeout. All
-  have working defaults, so a fresh clone starts with no `.env` file at all.
-
-## Project layout
-
-    db/schema.sql              schema and seed data: three operators, three ranges
-    docker-compose.yml         MySQL and the app, with healthchecks and defaults for every value
-    Dockerfile                 three stages: Angular build, Maven package, JRE runtime
-    .env.example               every setting that can be overridden, with the defaults
-    pom.xml, mvnw, mvnw.cmd    Maven build
-
-    src/main/java/com/mnp/porting/
-      common/                  one exception per rule, the API error body, the exception handler
-      config/                  the timeout settings
-      number/                  number ranges, ported numbers, donor resolution, the status endpoint
-      operator/                the operator entity and repository
-      portingrequest/          the request entity, its status, the service, the endpoints, the sweep
-      security/                the organization header interceptor and its registration
-
-    src/main/resources/        application.yml: datasource, JPA validate, port, the two durations
-    src/test/java/             API tests through the real controllers, plus unit tests
-
-    frontend/                  Angular console
-      src/app/api/             models, the four calls, the operator store, the header interceptor
-      src/app/pages/           request list and create form
-      proxy.conf.json          dev server: /api to localhost:8080, so no CORS is needed
+There is no authentication. Any caller that reaches port 8080 can put any of the three names in the `organization` header and act as that operator.
